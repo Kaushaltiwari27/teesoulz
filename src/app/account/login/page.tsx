@@ -4,12 +4,12 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useStore } from '@/context/StoreContext';
-import { Lock, ArrowRight, User, Loader2, AlertCircle } from 'lucide-react';
+import { ArrowRight, Loader2, AlertCircle } from 'lucide-react';
 import { GoogleAuthButton } from '@/components/auth/GoogleAuthButton';
 
 export default function LoginPage() {
   const router = useRouter();
-  const { login, register, isAuthenticated } = useStore();
+  const { login, isAuthenticated } = useStore();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -43,33 +43,6 @@ export default function LoginPage() {
       router.push('/account');
     } else {
       setErrorMessage(res.error || 'Invalid credentials. Please check your email and password.');
-    }
-  };
-
-  const handleDemoLogin = async () => {
-    setIsLoading(true);
-    setErrorMessage('');
-
-    // Try logging into the demo account
-    const demoEmail = 'demo@teesoulz.in';
-    const demoPass = 'DemoPass123!';
-
-    const res = await login(demoEmail, demoPass);
-    if (res.success) {
-      setIsLoading(false);
-      router.push('/account');
-      return;
-    }
-
-    // If demo account doesn't exist yet in Supabase, auto-register it
-    const regRes = await register('Demo Member', demoEmail, '+91 98765 43210', demoPass);
-    setIsLoading(false);
-
-    if (regRes.success) {
-      router.push('/account');
-    } else {
-      // If error (e.g. rate limit or requires email confirmation)
-      setErrorMessage(regRes.error || 'Failed to sign into demo account.');
     }
   };
 
@@ -168,16 +141,6 @@ export default function LoginPage() {
             disabled={isLoading}
             onError={(msg) => setErrorMessage(msg)}
           />
-
-          <button
-            type="button"
-            disabled={isLoading}
-            onClick={handleDemoLogin}
-            className="w-full bg-[#F3F3F3] hover:bg-[#EAEAEA] text-black py-2.5 text-xs font-bold uppercase tracking-wider transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            <User className="w-3.5 h-3.5" />
-            <span>Instant Demo Account Sign In</span>
-          </button>
         </div>
 
         <div className="text-center text-xs text-[#666666]">
