@@ -3,6 +3,7 @@ import { getProducts } from '@/lib/supabase/products';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { requireAdmin } from '@/lib/auth/requireAdmin';
 import { checkRateLimit } from '@/lib/security/rateLimit';
+import { notifyCustomersOnProductChange } from '@/lib/email/resend';
 
 export async function GET(req: NextRequest) {
   const rateLimited = checkRateLimit(req, 'admin-products-get', 60, 60_000);
@@ -79,7 +80,15 @@ export async function POST(req: NextRequest) {
 
     if (error) throw error;
 
-    return NextResponse.json({ success: true, product: newProduct });
+    let emailNotification: { sent: number; skippedReason?: string } | undefined;
+    if (!process.env.PRODUCT_WEBHOOK_SECRET && newProduct) {
+      emailNotification = await notifyCustomersOnProductChange({
+        eventType: 'NEW_PRODUCT',
+        product: newProduct,
+      });
+    }
+
+    return NextResponse.json({ success: true, product: newProduct, emailNotification });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }
@@ -99,6 +108,12 @@ export async function PUT(req: NextRequest) {
     }
 
     const supabase = createAdminClient();
+    const { data: existingProduct } = await supabase
+      .from('products')
+      .select('id, name, slug, subtitle, price_in_paise, mrp_in_paise, images, is_published')
+      .eq('id', body.id)
+      .single();
+
     const updatePayload: any = {
       updated_at: new Date().toISOString(),
     };
@@ -111,14 +126,30 @@ export async function PUT(req: NextRequest) {
     if (body.isPublished !== undefined) updatePayload.is_published = body.isPublished;
     if (body.images) updatePayload.images = body.images;
 
-    const { error } = await supabase
+    const { data: updatedProduct, error } = await supabase
       .from('products')
       .update(updatePayload)
-      .eq('id', body.id);
+      .eq('id', body.id)
+      .select('id, name, slug, subtitle, price_in_paise, mrp_in_paise, images, is_published')
+      .single();
 
     if (error) throw error;
 
-    return NextResponse.json({ success: true });
+    let emailNotification: { sent: number; skippedReason?: string } | undefined;
+    if (
+      !process.env.PRODUCT_WEBHOOK_SECRET &&
+      existingProduct &&
+      updatedProduct &&
+      updatedProduct.price_in_paise !== existingProduct.price_in_paise
+    ) {
+      emailNotification = await notifyCustomersOnProductChange({
+        eventType: 'PRICE_UPDATE',
+        product: updatedProduct,
+        oldPricePaise: existingProduct.price_in_paise,
+      });
+    }
+
+    return NextResponse.json({ success: true, emailNotification });
   } catch (err: any) {
     return NextResponse.json({ success: false, error: err.message }, { status: 500 });
   }
