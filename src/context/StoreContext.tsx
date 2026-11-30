@@ -684,8 +684,26 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const loginWithGoogle = async (nextPath = '/account') => {
     try {
+      const supabase = createClient();
       const safeNext = nextPath.startsWith('/') && !nextPath.startsWith('//') ? nextPath : '/account';
-      window.location.assign(`/api/auth/google?next=${encodeURIComponent(safeNext)}`);
+      const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
+
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo,
+          queryParams: {
+            access_type: 'offline',
+            prompt: 'select_account',
+          },
+        },
+      });
+
+      if (error) {
+        addToast('Google Sign In Failed', error.message, 'error');
+        return { success: false, error: error.message };
+      }
+
       return { success: true };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Google sign-in failed';
