@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useStore } from '@/context/StoreContext';
 import { Lock, ArrowRight, User, Loader2, AlertCircle } from 'lucide-react';
+import { GoogleAuthButton } from '@/components/auth/GoogleAuthButton';
 
 export default function LoginPage() {
   const router = useRouter();
@@ -19,6 +20,14 @@ export default function LoginPage() {
       router.push('/account');
     }
   }, [isAuthenticated, router]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const urlError = params.get('error');
+    if (urlError) {
+      setErrorMessage(urlError);
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -111,9 +120,9 @@ export default function LoginPage() {
               <label className="text-xs font-bold uppercase tracking-wider text-[#333333]">
                 Password
               </label>
-              <a href="#" className="text-[11px] text-[#666666] hover:text-black underline">
+              <Link href="/account/forgot-password" className="text-[11px] text-[#666666] hover:text-black underline">
                 Forgot password?
-              </a>
+              </Link>
             </div>
             <input
               type="password"
@@ -145,7 +154,21 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div className="pt-2 border-t border-[#E5E5E5]">
+        <div className="space-y-3">
+          <div className="relative flex items-center py-1">
+            <div className="flex-grow border-t border-[#E5E5E5]" />
+            <span className="shrink-0 mx-3 text-[10px] font-bold uppercase tracking-widest text-[#888888]">
+              OR
+            </span>
+            <div className="flex-grow border-t border-[#E5E5E5]" />
+          </div>
+
+          <GoogleAuthButton
+            label="Continue with Google"
+            disabled={isLoading}
+            onError={(msg) => setErrorMessage(msg)}
+          />
+
           <button
             type="button"
             disabled={isLoading}

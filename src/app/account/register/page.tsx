@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useStore } from '@/context/StoreContext';
 import { ArrowRight, Loader2, AlertCircle } from 'lucide-react';
+import { GoogleAuthButton } from '@/components/auth/GoogleAuthButton';
 
 export default function RegisterPage() {
   const router = useRouter();
@@ -148,6 +149,22 @@ export default function RegisterPage() {
             )}
           </button>
         </form>
+
+        <div className="space-y-3">
+          <div className="relative flex items-center py-1">
+            <div className="flex-grow border-t border-[#E5E5E5]" />
+            <span className="shrink-0 mx-3 text-[10px] font-bold uppercase tracking-widest text-[#888888]">
+              OR
+            </span>
+            <div className="flex-grow border-t border-[#E5E5E5]" />
+          </div>
+
+          <GoogleAuthButton
+            label="Create Account with Google"
+            disabled={isLoading}
+            onError={(msg) => setErrorMessage(msg)}
+          />
+        </div>
 
         <div className="text-center text-xs text-[#666666]">
           Already have an account?{' '}

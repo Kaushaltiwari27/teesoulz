@@ -68,6 +68,7 @@ interface StoreContextType {
   user: UserProfile | null;
   isAuthenticated: boolean;
   login: (email: string, password?: string) => Promise<{ success: boolean; error?: string }>;
+  loginWithGoogle: (nextPath?: string) => Promise<{ success: boolean; error?: string }>;
   register: (name: string, email: string, phone: string, password?: string) => Promise<{ success: boolean; error?: string }>;
   logout: () => Promise<void>;
   updateProfile: (profile: Partial<UserProfile>) => Promise<void>;
@@ -200,13 +201,6 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const storedAllOrders = localStorage.getItem('teesoulz_all_orders');
       if (storedAllOrders) {
         setAllOrders(JSON.parse(storedAllOrders));
-      } else {
-        fetch('/api/admin/orders')
-          .then((r) => r.json())
-          .then((data) => {
-            if (data.success && data.orders && data.orders.length > 0) setAllOrders(data.orders);
-          })
-          .catch(() => {});
       }
 
       // Clear legacy static products cache to ensure live database sync
@@ -415,10 +409,18 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         } else {
           setUser({
             id: session.user.id,
-            name: session.user.user_metadata?.name || session.user.email?.split('@')[0] || 'Member',
+            name:
+              session.user.user_metadata?.name ||
+              session.user.user_metadata?.full_name ||
+              session.user.email?.split('@')[0] ||
+              'Member',
             email: session.user.email || '',
             phone: session.user.user_metadata?.phone || '',
-            joinedDate: 'October 2026',
+            avatarUrl: session.user.user_metadata?.avatar_url || undefined,
+            joinedDate: new Date().toLocaleDateString('en-IN', {
+              month: 'long',
+              year: 'numeric',
+            }),
           });
         }
         await syncUserOrdersAndAddresses(session.user.id);
@@ -675,6 +677,36 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       return { success: true };
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Login failed';
+      addToast('Error', msg, 'error');
+      return { success: false, error: msg };
+    }
+  };
+
+  const loginWithGoogle = async (nextPath = '/account') => {
+    try {
+      const supabase = createClient();
+      const safeNext = nextPath.startsWith('/') && !nextPath.startsWith('//') ? nextPath : '/account';
+      const redirectTo = `${window.location.origin}/auth/callback?next=${encodeURIComponent(safeNext)}`;
+
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo,
+          queryParams: {
+            access_type: 'offline',
+            prompt: 'select_account',
+          },
+        },
+      });
+
+      if (error) {
+        addToast('Google Sign In Failed', error.message, 'error');
+        return { success: false, error: error.message };
+      }
+
+      return { success: true };
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'Google sign-in failed';
       addToast('Error', msg, 'error');
       return { success: false, error: msg };
     }
@@ -1132,6 +1164,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         user,
         isAuthenticated: !!user,
         login,
+        loginWithGoogle,
         register,
         logout,
         updateProfile,

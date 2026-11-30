@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import Script from 'next/script';
 import { Archivo_Narrow } from 'next/font/google';
 import './globals.css';
 import { StoreProvider } from '@/context/StoreContext';
@@ -195,6 +196,7 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const initialCms = await getLiveCmsSettings();
+  const gaId = process.env.NEXT_PUBLIC_GA_MEASUREMENT_ID;
 
   return (
     <html lang="en-IN" className={archivoNarrow.variable}>
@@ -205,6 +207,17 @@ export default async function RootLayout({
         />
       </head>
       <body className="min-h-screen flex flex-col font-sans bg-white text-[#111111] antialiased overflow-x-hidden w-full selection:bg-black selection:text-white">
+        {gaId && (
+          <>
+            <Script
+              src={`https://www.googletagmanager.com/gtag/js?id=${gaId}`}
+              strategy="afterInteractive"
+            />
+            <Script id="google-analytics" strategy="afterInteractive">
+              {`window.dataLayer = window.dataLayer || []; function gtag(){dataLayer.push(arguments);} gtag('js', new Date()); gtag('config', '${gaId}');`}
+            </Script>
+          </>
+        )}
         <StoreProvider>
           <StoreLayoutShell initialCms={initialCms}>{children}</StoreLayoutShell>
         </StoreProvider>

@@ -17,6 +17,8 @@ import {
   Eye,
   Star,
   Sparkles,
+  ImageIcon,
+  RefreshCw,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { logActivity } from '@/lib/activity';
@@ -33,7 +35,7 @@ const DEFAULT_SIZES = ['XS', 'S', 'M', 'L', 'XL', 'XXL'];
 const DEFAULT_COLORS = ['Onyx Black', 'Vintage White', 'Sage Green', 'Washed Grey', 'Cobalt Blue', 'Crimson Red'];
 
 export default function ProductsPage() {
-  const { success, error } = useToast();
+  const { success, error, info } = useToast();
   const [loading, setLoading] = useState(true);
   const [products, setProducts] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
@@ -82,7 +84,15 @@ export default function ProductsPage() {
 
   // Image Uploading State
   const [isUploadingImage, setIsUploadingImage] = useState(false);
+  const [uploadProgressText, setUploadProgressText] = useState('');
   const [imageInputUrl, setImageInputUrl] = useState('');
+
+  // Media Library Picker Modal State
+  const [isMediaPickerOpen, setIsMediaPickerOpen] = useState(false);
+  const [mediaFiles, setMediaFiles] = useState<Array<{ name: string; publicUrl: string; id?: string | null }>>([]);
+  const [loadingMedia, setLoadingMedia] = useState(false);
+  const [mediaSearchQuery, setMediaSearchQuery] = useState('');
+  const [selectedMediaUrls, setSelectedMediaUrls] = useState<string[]>([]);
 
   // 1. Fetch Products, Categories & Collections
   const loadData = async () => {
@@ -271,52 +281,150 @@ export default function ProductsPage() {
     }));
   };
 
-  // Upload image to Supabase Storage bucket 'product-images'
+  // Upload image(s) to Supabase Storage bucket 'product-images'
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
 
     setIsUploadingImage(true);
+    setUploadProgressText(`Uploading ${files.length} photo${files.length > 1 ? 's' : ''}...`);
+
     try {
       const supabase = createClient();
-      const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
-      const filename = `${Date.now()}-${Math.random().toString(36).substring(2, 7)}.${ext}`;
-      const filePath = `products/${filename}`;
+      const uploadedUrls: string[] = [];
+      let failCount = 0;
 
-      const { data: uploadData, error: uploadErr } = await supabase.storage
-        .from('product-images')
-        .upload(filePath, file, {
-          cacheControl: '3600',
-          upsert: true,
-        });
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i];
+        setUploadProgressText(`Uploading ${i + 1}/${files.length}...`);
+        try {
+          const ext = file.name.split('.').pop()?.toLowerCase() || 'jpg';
+          const filename = `${Date.now()}-${Math.random().toString(36).substring(2, 7)}.${ext}`;
+          const filePath = `products/${filename}`;
 
-      if (uploadErr) {
-        throw new Error(uploadErr.message);
+          const { error: uploadErr } = await supabase.storage
+            .from('product-images')
+            .upload(filePath, file, {
+              cacheControl: '3600',
+              upsert: true,
+            });
+
+          if (uploadErr) {
+            throw new Error(uploadErr.message);
+          }
+
+          const {
+            data: { publicUrl },
+          } = supabase.storage.from('product-images').getPublicUrl(filePath);
+
+          uploadedUrls.push(publicUrl);
+        } catch (err: any) {
+          console.error(`Error uploading ${file.name}:`, err);
+          failCount++;
+        }
       }
 
-      const { data: { publicUrl } } = supabase.storage
-        .from('product-images')
-        .getPublicUrl(filePath);
-
-      setFormData((prev) => ({
-        ...prev,
-        images: [...prev.images, publicUrl],
-      }));
-      success('Image uploaded', 'Stored in persistent Supabase CDN storage.');
+      if (uploadedUrls.length > 0) {
+        setFormData((prev) => ({
+          ...prev,
+          images: [...prev.images, ...uploadedUrls],
+        }));
+        if (failCount === 0) {
+          success(
+            files.length === 1 ? 'Photo uploaded' : `${uploadedUrls.length} photos uploaded`,
+            'Stored in persistent Supabase CDN storage.'
+          );
+        } else {
+          info(
+            'Upload finished',
+            `${uploadedUrls.length} uploaded successfully, ${failCount} failed.`
+          );
+        }
+      } else {
+        error('Image upload failed', 'Could not upload files. Ensure storage bucket exists.');
+      }
     } catch (err: any) {
       error('Image upload failed', err.message || 'Make sure storage bucket exists.');
     } finally {
       setIsUploadingImage(false);
+      setUploadProgressText('');
       e.target.value = '';
     }
   };
 
-  // Add image by URL
+  // Load files from media library for picker
+  const loadMediaLibrary = async () => {
+    setLoadingMedia(true);
+    try {
+      const supabase = createClient();
+      const { data, error: listErr } = await supabase.storage
+        .from('product-images')
+        .list('products', {
+          limit: 100,
+          sortBy: { column: 'created_at', order: 'desc' },
+        });
+
+      if (listErr) {
+        console.warn('Storage list error:', listErr.message);
+        setMediaFiles([]);
+      } else {
+        const enriched = (data || []).map((file) => {
+          const {
+            data: { publicUrl },
+          } = supabase.storage.from('product-images').getPublicUrl(`products/${file.name}`);
+          return {
+            name: file.name,
+            publicUrl,
+            id: file.id,
+          };
+        });
+        setMediaFiles(enriched);
+      }
+    } catch (err: any) {
+      console.error('Failed to load media:', err);
+    } finally {
+      setLoadingMedia(false);
+    }
+  };
+
+  const openMediaPicker = () => {
+    setSelectedMediaUrls([]);
+    setIsMediaPickerOpen(true);
+    loadMediaLibrary();
+  };
+
+  const toggleSelectMedia = (url: string) => {
+    setSelectedMediaUrls((prev) =>
+      prev.includes(url) ? prev.filter((u) => u !== url) : [...prev, url]
+    );
+  };
+
+  const confirmMediaSelection = () => {
+    if (selectedMediaUrls.length > 0) {
+      setFormData((prev) => ({
+        ...prev,
+        images: [...prev.images, ...selectedMediaUrls],
+      }));
+      success(
+        `${selectedMediaUrls.length} photo${selectedMediaUrls.length > 1 ? 's' : ''} added`,
+        'Selected from media library.'
+      );
+    }
+    setIsMediaPickerOpen(false);
+    setSelectedMediaUrls([]);
+  };
+
+  // Add image(s) by URL (supports comma, space or newline separated URLs)
   const handleAddImageUrl = () => {
     if (!imageInputUrl.trim()) return;
+    const urls = imageInputUrl
+      .split(/[\s,]+/)
+      .map((u) => u.trim())
+      .filter((u) => u.length > 0);
+    if (urls.length === 0) return;
     setFormData((prev) => ({
       ...prev,
-      images: [...prev.images, imageInputUrl.trim()],
+      images: [...prev.images, ...urls],
     }));
     setImageInputUrl('');
   };
@@ -985,13 +1093,14 @@ export default function ProductsPage() {
               </span>
             </div>
 
-            {/* Upload or Add URL */}
+            {/* Upload or Add URL or Select from Media Library */}
             <div className="flex flex-col sm:flex-row gap-2.5">
               <label className="inline-flex items-center justify-center gap-2 px-4 py-2 rounded-lg border border-zinc-200 bg-zinc-50 hover:bg-zinc-100 text-xs font-semibold text-zinc-800 transition-colors cursor-pointer shrink-0">
                 <Upload className="w-4 h-4 text-zinc-500" />
-                <span>{isUploadingImage ? 'Uploading CDN...' : 'Upload Image File'}</span>
+                <span>{isUploadingImage ? (uploadProgressText || 'Uploading...') : 'Upload Photos (Multiple)'}</span>
                 <input
                   type="file"
+                  multiple
                   accept="image/*"
                   disabled={isUploadingImage}
                   onChange={handleFileUpload}
@@ -999,10 +1108,19 @@ export default function ProductsPage() {
                 />
               </label>
 
+              <button
+                type="button"
+                onClick={openMediaPicker}
+                className="inline-flex items-center justify-center gap-2 px-3 py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-xs font-semibold text-zinc-800 transition-colors cursor-pointer shrink-0"
+              >
+                <ImageIcon className="w-4 h-4 text-zinc-500" />
+                <span>Media Library</span>
+              </button>
+
               <div className="flex-1 flex gap-2">
                 <input
                   type="url"
-                  placeholder="or paste external image URL..."
+                  placeholder="or paste external image URL(s)..."
                   value={imageInputUrl}
                   onChange={(e) => setImageInputUrl(e.target.value)}
                   className="flex-1 px-3 py-2 rounded-lg border border-zinc-200 text-xs text-zinc-950 focus:outline-hidden focus:border-black"
@@ -1267,6 +1385,114 @@ export default function ProductsPage() {
         confirmLabel="Permanently Delete"
         isLoading={isDeleting}
       />
+
+      {/* Media Library Picker Modal */}
+      <Modal
+        isOpen={isMediaPickerOpen}
+        onClose={() => setIsMediaPickerOpen(false)}
+        title="Select Media from Library"
+        description="Choose one or multiple uploaded images from the Supabase CDN storage to add to this product."
+        maxWidth="3xl"
+      >
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-zinc-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search media by name..."
+                value={mediaSearchQuery}
+                onChange={(e) => setMediaSearchQuery(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 rounded-lg border border-zinc-200 text-xs text-zinc-900 placeholder-zinc-400 focus:outline-hidden focus:border-black"
+              />
+            </div>
+            <button
+              type="button"
+              onClick={loadMediaLibrary}
+              disabled={loadingMedia}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-zinc-200 bg-white hover:bg-zinc-50 text-xs font-semibold text-zinc-800 transition-colors cursor-pointer shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingMedia ? 'animate-spin' : ''}`} />
+              <span>Refresh</span>
+            </button>
+          </div>
+
+          <div className="max-h-[50vh] overflow-y-auto pr-1">
+            {loadingMedia ? (
+              <LoadingSpinner label="Loading media assets..." />
+            ) : mediaFiles.filter((f) => f.name.toLowerCase().includes(mediaSearchQuery.toLowerCase())).length === 0 ? (
+              <EmptyState
+                icon={ImageIcon}
+                title="No media assets found"
+                description="Upload images directly or check the Media page."
+              />
+            ) : (
+              <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-3">
+                {mediaFiles
+                  .filter((f) => f.name.toLowerCase().includes(mediaSearchQuery.toLowerCase()))
+                  .map((file) => {
+                    const isSelected = selectedMediaUrls.includes(file.publicUrl);
+                    return (
+                      <div
+                        key={file.name}
+                        onClick={() => toggleSelectMedia(file.publicUrl)}
+                        className={`group relative rounded-lg border-2 overflow-hidden aspect-3/4 bg-zinc-100 cursor-pointer transition-all ${
+                          isSelected
+                            ? 'border-black ring-2 ring-black/20 shadow-sm'
+                            : 'border-zinc-200 hover:border-zinc-400'
+                        }`}
+                      >
+                        <Image
+                          src={file.publicUrl}
+                          alt={file.name}
+                          fill
+                          className="object-cover"
+                          unoptimized
+                        />
+                        <div
+                          className={`absolute top-2 right-2 w-5 h-5 rounded-full flex items-center justify-center transition-colors ${
+                            isSelected
+                              ? 'bg-black text-white'
+                              : 'bg-white/80 text-transparent border border-zinc-300 group-hover:border-zinc-500'
+                          }`}
+                        >
+                          <Check className="w-3.5 h-3.5 stroke-[3]" />
+                        </div>
+                        <div className="absolute inset-x-0 bottom-0 bg-black/60 p-1.5 text-[10px] text-white truncate font-mono">
+                          {file.name}
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
+            )}
+          </div>
+
+          <div className="pt-3 border-t border-zinc-100 flex items-center justify-between">
+            <span className="text-xs text-zinc-500 font-mono">
+              {selectedMediaUrls.length} photo{selectedMediaUrls.length === 1 ? '' : 's'} selected
+            </span>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => setIsMediaPickerOpen(false)}
+                className="px-3 py-2 rounded-lg border border-zinc-200 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={confirmMediaSelection}
+                disabled={selectedMediaUrls.length === 0}
+                className="px-4 py-2 rounded-lg bg-black hover:bg-zinc-800 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-semibold cursor-pointer flex items-center gap-1.5"
+              >
+                <Check className="w-3.5 h-3.5" />
+                <span>Add Selected ({selectedMediaUrls.length})</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

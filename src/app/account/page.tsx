@@ -34,6 +34,27 @@ export default function AccountPage() {
 
   const [activeTab, setActiveTab] = useState<'orders' | 'addresses' | 'profile'>('orders');
   const [showAddAddressModal, setShowAddAddressModal] = useState(false);
+  const [isDeletingAccount, setIsDeletingAccount] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+
+  const handleDeleteAccount = async () => {
+    setIsDeletingAccount(true);
+    try {
+      const res = await fetch('/api/account/delete', { method: 'DELETE' });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        await logout();
+        router.push('/');
+      } else {
+        alert(data.error || 'Could not delete account.');
+      }
+    } catch {
+      alert('Network error while deleting account.');
+    } finally {
+      setIsDeletingAccount(false);
+      setConfirmDeleteOpen(false);
+    }
+  };
 
   // New address form state
   const [newAddr, setNewAddr] = useState({
@@ -446,6 +467,50 @@ export default function AccountPage() {
                     <p className="font-medium text-black">{user?.joinedDate || 'October 2026'}</p>
                   </div>
                 </div>
+
+                {isAuthenticated && (
+                  <div className="pt-6 border-t border-[#E5E5E5] space-y-3">
+                    <h3 className="text-xs font-extrabold uppercase tracking-wider text-red-600">
+                      Danger Zone
+                    </h3>
+                    <p className="text-xs text-[#666666]">
+                      Permanently delete your TEESOULZ account and sign out of all sessions.
+                    </p>
+                    {!confirmDeleteOpen ? (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteOpen(true)}
+                        className="px-4 py-2 text-xs font-bold uppercase tracking-wider text-red-600 border border-red-300 hover:bg-red-50 transition-colors cursor-pointer"
+                      >
+                        Delete Account
+                      </button>
+                    ) : (
+                      <div className="p-4 bg-red-50 border border-red-200 space-y-3">
+                        <p className="text-xs font-bold text-red-800">
+                          Are you sure? This action cannot be undone.
+                        </p>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={isDeletingAccount}
+                            onClick={handleDeleteAccount}
+                            className="px-4 py-2 text-xs font-bold uppercase tracking-wider bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 cursor-pointer"
+                          >
+                            {isDeletingAccount ? 'Deleting...' : 'Yes, Delete My Account'}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={isDeletingAccount}
+                            onClick={() => setConfirmDeleteOpen(false)}
+                            className="px-4 py-2 text-xs font-bold uppercase tracking-wider border border-[#CCCCCC] bg-white text-black hover:bg-[#F3F3F3] cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
           </div>

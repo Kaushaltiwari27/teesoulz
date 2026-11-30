@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, Suspense } from 'react';
-import { useSearchParams, useRouter } from 'next/navigation';
+import { useRouter } from 'next/navigation';
 import {
   Lock,
   ShieldAlert,
@@ -13,6 +13,7 @@ import {
   X,
   ExternalLink,
 } from 'lucide-react';
+import { createClient } from '@/lib/supabase/client';
 import { useStore } from '@/context/StoreContext';
 import { useCms } from '@/context/CmsContext';
 import AdminHeader from '@/components/admin/AdminHeader';
@@ -24,7 +25,6 @@ import WebsiteCmsTab from '@/components/admin/tabs/WebsiteCmsTab';
 import SettingsTab from '@/components/admin/tabs/SettingsTab';
 
 function AdminPortalContent() {
-  const searchParams = useSearchParams();
   const router = useRouter();
 
   const {
@@ -39,62 +39,87 @@ function AdminPortalContent() {
 
   const { cms, updateCms, resetToDefaults } = useCms();
 
-  // Auth State
+  // Auth State (verified via Supabase Auth + profiles.role)
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(false);
+  const [emailInput, setEmailInput] = useState('');
   const [passcodeInput, setPasscodeInput] = useState('');
   const [showPasscode, setShowPasscode] = useState(false);
   const [authError, setAuthError] = useState('');
   const [isCheckingAuth, setIsCheckingAuth] = useState(true);
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
 
   // Active Tab
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // Check URL secret key or existing session on mount
-  useEffect(() => {
+  const verifyAdminSession = async () => {
     try {
-      const storedPin = localStorage.getItem('teesoulz_admin_pin') || 'teesoulz2026';
-      const keyParam = searchParams.get('key') || searchParams.get('access');
-
-      if (keyParam && (keyParam === storedPin || keyParam === 'teesoulz')) {
-        localStorage.setItem('teesoulz_admin_session', 'true');
-        setIsAuthenticated(true);
-        setIsCheckingAuth(false);
-        return;
+      const supabase = createClient();
+      const { data: { user }, error } = await supabase.auth.getUser();
+      if (error || !user) {
+        setIsAuthenticated(false);
+        return false;
       }
 
-      const session = localStorage.getItem('teesoulz_admin_session');
-      if (session === 'true') {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .single();
+
+      if (profile && ['ADMIN', 'STAFF'].includes(profile.role)) {
         setIsAuthenticated(true);
+        return true;
       }
-    } catch (e) {
-      console.warn('Auth check exception:', e);
-    } finally {
-      setIsCheckingAuth(false);
-    }
-  }, [searchParams]);
 
-  // Handle Passcode Submit
-  const handleLogin = (e: React.FormEvent) => {
-    e.preventDefault();
-    setAuthError('');
-    const storedPin = localStorage.getItem('teesoulz_admin_pin') || 'teesoulz2026';
-
-    if (passcodeInput.trim() === storedPin || passcodeInput.trim() === 'teesoulz') {
-      try {
-        localStorage.setItem('teesoulz_admin_session', 'true');
-      } catch {}
-      setIsAuthenticated(true);
-      setPasscodeInput('');
-    } else {
-      setAuthError('INVALID ACCESS KEY. Access Denied.');
+      setIsAuthenticated(false);
+      return false;
+    } catch {
+      setIsAuthenticated(false);
+      return false;
     }
   };
 
-  // Handle Logout
-  const handleLogout = () => {
+  useEffect(() => {
+    verifyAdminSession().finally(() => setIsCheckingAuth(false));
+  }, []);
+
+  const handleLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError('');
+    setIsLoggingIn(true);
+
     try {
-      localStorage.removeItem('teesoulz_admin_session');
+      const supabase = createClient();
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email: emailInput.trim().toLowerCase(),
+        password: passcodeInput,
+      });
+
+      if (error || !data.user) {
+        setAuthError(error?.message || 'Invalid credentials.');
+        setIsLoggingIn(false);
+        return;
+      }
+
+      const isAdmin = await verifyAdminSession();
+      if (!isAdmin) {
+        await supabase.auth.signOut();
+        setAuthError('Access Denied: Admin or Staff role required.');
+      } else {
+        setPasscodeInput('');
+      }
+    } catch {
+      setAuthError('Authentication failed. Please try again.');
+    } finally {
+      setIsLoggingIn(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      const supabase = createClient();
+      await supabase.auth.signOut();
     } catch {}
     setIsAuthenticated(false);
   };
@@ -151,17 +176,31 @@ function AdminPortalContent() {
 
             <div>
               <label className="text-[10px] uppercase text-zinc-400 block mb-1.5 font-bold tracking-wider">
-                Enter Admin Master Key
+                Admin Email
+              </label>
+              <input
+                type="email"
+                required
+                placeholder="admin@teesoulz.in"
+                value={emailInput}
+                onChange={(e) => setEmailInput(e.target.value)}
+                className="w-full bg-[#16161c] border border-[#2c2c38] text-white text-sm px-3.5 py-2.5 rounded focus:outline-hidden focus:border-white transition-colors"
+                autoFocus
+              />
+            </div>
+
+            <div>
+              <label className="text-[10px] uppercase text-zinc-400 block mb-1.5 font-bold tracking-wider">
+                Password
               </label>
               <div className="relative">
                 <input
                   type={showPasscode ? 'text' : 'password'}
                   required
-                  placeholder="Master Key / Passcode"
+                  placeholder="Enter admin password"
                   value={passcodeInput}
                   onChange={(e) => setPasscodeInput(e.target.value)}
                   className="w-full bg-[#16161c] border border-[#2c2c38] text-white text-sm px-3.5 py-2.5 rounded focus:outline-hidden focus:border-white transition-colors"
-                  autoFocus
                 />
                 <button
                   type="button"
@@ -175,9 +214,10 @@ function AdminPortalContent() {
 
             <button
               type="submit"
-              className="w-full py-3 rounded bg-white hover:bg-zinc-200 text-black font-black text-xs tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-2"
+              disabled={isLoggingIn}
+              className="w-full py-3 rounded bg-white hover:bg-zinc-200 text-black font-black text-xs tracking-wider transition-colors cursor-pointer flex items-center justify-center gap-2 disabled:opacity-50"
             >
-              <span>AUTHENTICATE &amp; ENTER</span>
+              <span>{isLoggingIn ? 'VERIFYING...' : 'AUTHENTICATE & ENTER'}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </form>

@@ -185,13 +185,19 @@ export default function ProductFormModal({
       setErrorMsg('Failed to upload file');
     } finally {
       setIsUploading(false);
+      e.target.value = '';
     }
   };
 
-  // Add Image URL
+  // Add Image URL (supports comma, space or newline separated URLs)
   const handleAddImageUrl = () => {
     if (!newImageUrl.trim()) return;
-    setImages((prev) => [...prev, newImageUrl.trim()]);
+    const urls = newImageUrl
+      .split(/[\s,]+/)
+      .map((u) => u.trim())
+      .filter((u) => u.length > 0);
+    if (urls.length === 0) return;
+    setImages((prev) => [...prev, ...urls]);
     setNewImageUrl('');
   };
 

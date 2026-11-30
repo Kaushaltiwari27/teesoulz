@@ -1,13 +1,35 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { requireAdmin } from '@/lib/auth/requireAdmin';
+import { checkRateLimit } from '@/lib/security/rateLimit';
 
-export async function GET() {
+const ALLOWED_ORDER_STATUSES = [
+  'Pending',
+  'Confirmed',
+  'Processing',
+  'Shipped',
+  'Out for Delivery',
+  'Delivered',
+  'Cancelled',
+  'Returned',
+];
+
+const ALLOWED_PAYMENT_STATUSES = ['Pending', 'Paid', 'Failed', 'Refunded'];
+
+export async function GET(req: NextRequest) {
+  const rateLimited = checkRateLimit(req, 'admin-orders-get', 60, 60_000);
+  if (rateLimited) return rateLimited;
+
+  const auth = await requireAdmin();
+  if (!auth.authorized) return auth.response;
+
   try {
     const supabase = createAdminClient();
     const { data: dbOrders, error } = await supabase
       .from('orders')
       .select('*')
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .limit(200);
 
     if (error) throw error;
 
@@ -68,12 +90,34 @@ export async function GET() {
 }
 
 export async function PUT(req: NextRequest) {
+  const rateLimited = checkRateLimit(req, 'admin-orders-put', 60, 60_000);
+  if (rateLimited) return rateLimited;
+
+  const auth = await requireAdmin();
+  if (!auth.authorized) return auth.response;
+
   try {
     const body = await req.json();
     const { orderId, status, trackingNumber, carrier, paymentStatus } = body;
 
-    if (!orderId) {
+    if (!orderId || typeof orderId !== 'string') {
       return NextResponse.json({ success: false, error: 'Order ID is required' }, { status: 400 });
+    }
+
+    const cleanOrderId = orderId.trim();
+    const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cleanOrderId);
+    const isOrderNumber = /^[A-Za-z0-9_-]{3,40}$/.test(cleanOrderId);
+
+    if (!isUuid && !isOrderNumber) {
+      return NextResponse.json({ success: false, error: 'Invalid Order ID format' }, { status: 400 });
+    }
+
+    if (status && !ALLOWED_ORDER_STATUSES.includes(status)) {
+      return NextResponse.json({ success: false, error: 'Invalid order status' }, { status: 400 });
+    }
+
+    if (paymentStatus && !ALLOWED_PAYMENT_STATUSES.includes(paymentStatus)) {
+      return NextResponse.json({ success: false, error: 'Invalid payment status' }, { status: 400 });
     }
 
     const supabase = createAdminClient();
@@ -82,19 +126,20 @@ export async function PUT(req: NextRequest) {
     };
 
     if (status) updatePayload.status = status;
-    if (trackingNumber !== undefined) updatePayload.tracking_number = trackingNumber;
-    if (carrier !== undefined) updatePayload.carrier = carrier;
+    if (trackingNumber !== undefined) updatePayload.tracking_number = String(trackingNumber).slice(0, 80);
+    if (carrier !== undefined) updatePayload.carrier = String(carrier).slice(0, 80);
     if (paymentStatus) updatePayload.payment_status = paymentStatus;
 
-    const { error } = await supabase
-      .from('orders')
-      .update(updatePayload)
-      .or(`id.eq.${orderId},order_number.eq.${orderId}`);
+    const query = supabase.from('orders').update(updatePayload);
+    const { error } = isUuid
+      ? await query.eq('id', cleanOrderId)
+      : await query.eq('order_number', cleanOrderId);
 
     if (error) throw error;
 
     return NextResponse.json({ success: true });
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    console.error('[Admin Orders PUT] Error:', err);
+    return NextResponse.json({ success: false, error: 'Failed to update order' }, { status: 500 });
   }
 }

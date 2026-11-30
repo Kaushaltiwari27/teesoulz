@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { checkRateLimit } from '@/lib/security/rateLimit';
 
 export async function POST(req: NextRequest) {
+  const rateLimited = checkRateLimit(req, 'track-order', 15, 60_000);
+  if (rateLimited) return rateLimited;
+
   try {
     const body = await req.json();
     const orderNumber = (body.orderNumber || '').trim();
@@ -14,8 +18,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Sanitize order number (e.g. TS-123456)
+    // Strict allowlist prevents PostgREST .or() filter injection
     const sanitizedOrderNumber = orderNumber.toUpperCase();
+    if (!/^[A-Z0-9_-]{3,40}$/.test(sanitizedOrderNumber)) {
+      return NextResponse.json(
+        { success: false, error: 'Invalid order or tracking number format.' },
+        { status: 400 }
+      );
+    }
 
     const supabase = createAdminClient();
 

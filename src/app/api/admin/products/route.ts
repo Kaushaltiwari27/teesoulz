@@ -1,19 +1,41 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getProducts } from '@/lib/supabase/products';
 import { createAdminClient } from '@/lib/supabase/admin';
+import { requireAdmin } from '@/lib/auth/requireAdmin';
+import { checkRateLimit } from '@/lib/security/rateLimit';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const rateLimited = checkRateLimit(req, 'admin-products-get', 60, 60_000);
+  if (rateLimited) return rateLimited;
+
+  const auth = await requireAdmin();
+  if (!auth.authorized) return auth.response;
+
   try {
     const products = await getProducts();
     return NextResponse.json({ success: true, products, count: products.length });
   } catch (err: any) {
-    return NextResponse.json({ success: false, error: err.message }, { status: 500 });
+    console.error('[Admin Products GET] Error:', err);
+    return NextResponse.json({ success: false, error: 'Failed to fetch products' }, { status: 500 });
   }
 }
 
 export async function POST(req: NextRequest) {
+  const rateLimited = checkRateLimit(req, 'admin-products-post', 30, 60_000);
+  if (rateLimited) return rateLimited;
+
+  const auth = await requireAdmin();
+  if (!auth.authorized) return auth.response;
+
   try {
     const body = await req.json();
+    if (!body?.name || typeof body.name !== 'string' || !body.name.trim()) {
+      return NextResponse.json({ success: false, error: 'Product name is required' }, { status: 400 });
+    }
+    if (Number(body.price) < 0 || Number.isNaN(Number(body.price))) {
+      return NextResponse.json({ success: false, error: 'Valid price is required' }, { status: 400 });
+    }
+
     const supabase = createAdminClient();
 
     const slug =
@@ -64,9 +86,15 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PUT(req: NextRequest) {
+  const rateLimited = checkRateLimit(req, 'admin-products-put', 30, 60_000);
+  if (rateLimited) return rateLimited;
+
+  const auth = await requireAdmin();
+  if (!auth.authorized) return auth.response;
+
   try {
     const body = await req.json();
-    if (!body.id) {
+    if (!body.id || typeof body.id !== 'string') {
       return NextResponse.json({ success: false, error: 'Product ID required' }, { status: 400 });
     }
 
@@ -97,6 +125,12 @@ export async function PUT(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const rateLimited = checkRateLimit(req, 'admin-products-delete', 30, 60_000);
+  if (rateLimited) return rateLimited;
+
+  const auth = await requireAdmin();
+  if (!auth.authorized) return auth.response;
+
   try {
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');
