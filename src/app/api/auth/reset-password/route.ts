@@ -14,11 +14,27 @@ function getSiteUrl(req: NextRequest): string {
   return (process.env.NEXT_PUBLIC_SITE_URL || 'https://teesoulz.vercel.app').replace(/\/+$/, '');
 }
 
-export async function GET() {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(RESET_COOKIE_NAME)?.value;
+async function validateTokenAgainstUser(token: string | undefined) {
   const session = verifyResetSession(token);
+  if (!session) return null;
 
+  if (session.updatedAt) {
+    const supabaseAdmin = createAdminClient();
+    const { data, error } = await supabaseAdmin.auth.admin.getUserById(session.userId);
+    if (error || !data?.user || data.user.updated_at !== session.updatedAt) {
+      return null;
+    }
+  }
+
+  return session;
+}
+
+export async function GET(req: NextRequest) {
+  const queryToken = req.nextUrl.searchParams.get('token') || undefined;
+  const cookieStore = await cookies();
+  const cookieToken = cookieStore.get(RESET_COOKIE_NAME)?.value;
+
+  const session = await validateTokenAgainstUser(queryToken || cookieToken);
   if (!session) {
     return NextResponse.json({ valid: false }, { status: 401 });
   }
@@ -31,23 +47,24 @@ export async function POST(req: NextRequest) {
   if (rateLimited) return rateLimited;
 
   try {
+    const body = await req.json();
+    const bodyToken = typeof body?.token === 'string' ? body.token : undefined;
     const cookieStore = await cookies();
-    const token = cookieStore.get(RESET_COOKIE_NAME)?.value;
-    const session = verifyResetSession(token);
+    const cookieToken = cookieStore.get(RESET_COOKIE_NAME)?.value;
+
+    const session = await validateTokenAgainstUser(bodyToken || cookieToken);
 
     if (!session) {
       return NextResponse.json(
         {
           success: false,
-          error: 'Your password reset session is invalid or has expired. Please request a new reset link.',
+          error: 'Your password reset link is invalid, already used, or has expired. Please request a new reset link.',
         },
         { status: 401 }
       );
     }
 
-    const body = await req.json();
     const password = typeof body?.password === 'string' ? body.password : '';
-
     if (password.length < 6) {
       return NextResponse.json(
         { success: false, error: 'Password must be at least 6 characters.' },
@@ -68,7 +85,6 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Clear the one-time reset cookie
     cookieStore.delete(RESET_COOKIE_NAME);
 
     // Send password reset confirmation email via Resend

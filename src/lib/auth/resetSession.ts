@@ -2,9 +2,10 @@ import crypto from 'crypto';
 
 export const RESET_COOKIE_NAME = 'teesoulz_reset_session';
 
-interface ResetTokenPayload {
+export interface ResetTokenPayload {
   userId: string;
   email: string;
+  updatedAt?: string;
   exp: number;
 }
 
@@ -19,10 +20,16 @@ function getSigningSecret(): string {
   return secret;
 }
 
-export function signResetSession(userId: string, email: string, ttlSeconds = 900): string {
+export function signResetSession(
+  userId: string,
+  email: string,
+  ttlSeconds = 1800,
+  updatedAt?: string
+): string {
   const payload: ResetTokenPayload = {
     userId,
     email,
+    updatedAt,
     exp: Date.now() + ttlSeconds * 1000,
   };
   const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');

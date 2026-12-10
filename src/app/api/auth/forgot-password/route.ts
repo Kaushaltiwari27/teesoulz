@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit } from '@/lib/security/rateLimit';
+import { signResetSession } from '@/lib/auth/resetSession';
 
 function getSiteUrl(req: NextRequest): string {
   const forwardedHost = req.headers.get('x-forwarded-host');
@@ -33,7 +34,7 @@ export async function POST(req: NextRequest) {
       email: cleanEmail,
     });
 
-    if (error || !data?.properties?.hashed_token) {
+    if (error || !data?.user?.id) {
       // Do not reveal whether the email exists in the database
       return NextResponse.json({ success: true });
     }
@@ -47,9 +48,13 @@ export async function POST(req: NextRequest) {
     }
 
     const siteUrl = getSiteUrl(req);
-    const resetLink = `${siteUrl}/auth/confirm?token_hash=${encodeURIComponent(
-      data.properties.hashed_token
-    )}&type=recovery&next=${encodeURIComponent('/account/reset-password')}`;
+    const resetToken = signResetSession(
+      data.user.id,
+      data.user.email || cleanEmail,
+      1800,
+      data.user.updated_at
+    );
+    const resetLink = `${siteUrl}/account/reset-password?token=${encodeURIComponent(resetToken)}`;
 
     const fromEmail =
       process.env.RESEND_FROM_EMAIL || 'Teesoulz <noreply@mail.teesoulz.com>';

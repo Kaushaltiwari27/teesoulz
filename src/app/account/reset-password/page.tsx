@@ -9,6 +9,7 @@ export default function ResetPasswordPage() {
   const router = useRouter();
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [resetToken, setResetToken] = useState('');
   const [accountEmail, setAccountEmail] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
@@ -34,7 +35,16 @@ export default function ResetPasswordPage() {
           return;
         }
 
-        const res = await fetch('/api/auth/reset-password', { cache: 'no-store' });
+        const token = searchParams.get('token') || '';
+        if (isMounted && token) {
+          setResetToken(token);
+        }
+
+        const verifyUrl = token
+          ? `/api/auth/reset-password?token=${encodeURIComponent(token)}`
+          : '/api/auth/reset-password';
+
+        const res = await fetch(verifyUrl, { cache: 'no-store' });
         const data = await res.json();
 
         if (!isMounted) return;
@@ -86,7 +96,7 @@ export default function ResetPasswordPage() {
       const res = await fetch('/api/auth/reset-password', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password }),
+        body: JSON.stringify({ token: resetToken, password }),
       });
 
       const data = await res.json();
