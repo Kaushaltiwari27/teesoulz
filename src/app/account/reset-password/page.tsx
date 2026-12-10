@@ -3,13 +3,13 @@
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { createClient } from '@/lib/supabase/client';
 import { ArrowRight, Loader2, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 export default function ResetPasswordPage() {
   const router = useRouter();
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
+  const [accountEmail, setAccountEmail] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isCheckingSession, setIsCheckingSession] = useState(true);
   const [hasValidSession, setHasValidSession] = useState(false);
@@ -17,19 +17,13 @@ export default function ResetPasswordPage() {
   const [isSuccess, setIsSuccess] = useState(false);
 
   useEffect(() => {
-    const supabase = createClient();
     let isMounted = true;
 
-    const initRecoverySession = async () => {
+    const verifyResetSession = async () => {
       try {
         const searchParams = new URLSearchParams(window.location.search);
-        const hashParams = new URLSearchParams(window.location.hash.replace(/^#/, ''));
-
         const urlError =
-          searchParams.get('error_description') ||
-          searchParams.get('error') ||
-          hashParams.get('error_description') ||
-          hashParams.get('error');
+          searchParams.get('error_description') || searchParams.get('error');
 
         if (urlError) {
           if (isMounted) {
@@ -40,54 +34,36 @@ export default function ResetPasswordPage() {
           return;
         }
 
-        const code = searchParams.get('code');
-        if (code) {
-          const { error: exchangeError } = await supabase.auth.exchangeCodeForSession(code);
-          if (exchangeError) {
-            if (isMounted) {
-              setErrorMessage('This reset link is invalid or has expired. Please request a new one.');
-              setHasValidSession(false);
-              setIsCheckingSession(false);
-            }
-            return;
-          }
-        }
+        const res = await fetch('/api/auth/reset-password', { cache: 'no-store' });
+        const data = await res.json();
 
-        const { data } = await supabase.auth.getSession();
-        if (isMounted) {
-          if (data.session) {
-            setHasValidSession(true);
-          } else {
-            setErrorMessage('Your password reset session is missing or expired. Please request a new reset link.');
-            setHasValidSession(false);
-          }
-          setIsCheckingSession(false);
+        if (!isMounted) return;
+
+        if (res.ok && data.valid) {
+          setHasValidSession(true);
+          if (data.email) setAccountEmail(data.email);
+        } else {
+          setErrorMessage(
+            'Your password reset link is missing or has expired. Please request a new reset link.'
+          );
+          setHasValidSession(false);
         }
       } catch {
         if (isMounted) {
           setErrorMessage('Unable to verify reset link. Please request a new one.');
           setHasValidSession(false);
+        }
+      } finally {
+        if (isMounted) {
           setIsCheckingSession(false);
         }
       }
     };
 
-    const {
-      data: { subscription },
-    } = supabase.auth.onAuthStateChange((event, session) => {
-      if (!isMounted) return;
-      if ((event === 'PASSWORD_RECOVERY' || event === 'SIGNED_IN') && session) {
-        setHasValidSession(true);
-        setErrorMessage('');
-        setIsCheckingSession(false);
-      }
-    });
-
-    initRecoverySession();
+    verifyResetSession();
 
     return () => {
       isMounted = false;
-      subscription.unsubscribe();
     };
   }, []);
 
@@ -107,13 +83,18 @@ export default function ResetPasswordPage() {
 
     setIsLoading(true);
     try {
-      const supabase = createClient();
-      const { error } = await supabase.auth.updateUser({ password });
-      if (error) {
-        setErrorMessage(error.message);
+      const res = await fetch('/api/auth/reset-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password }),
+      });
+
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        setErrorMessage(data.error || 'Unable to update password. Please request a new reset link.');
       } else {
         setIsSuccess(true);
-        setTimeout(() => router.push('/account/login'), 2000);
+        setTimeout(() => router.push('/account/login'), 2500);
       }
     } catch {
       setErrorMessage('Unable to update password. Please request a new reset link.');
@@ -126,14 +107,13 @@ export default function ResetPasswordPage() {
     <div className="bg-[#FAFAFA] min-h-screen py-16 sm:py-24 flex items-center justify-center px-4">
       <div className="max-w-md w-full bg-white border border-[#E5E5E5] p-8 sm:p-10 shadow-sm space-y-6">
         <div className="text-center space-y-2">
-          <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#777777]">
-            SECURITY UPDATE
-          </span>
           <h1 className="text-2xl font-extrabold uppercase tracking-tight text-[#080808]">
             SET NEW PASSWORD
           </h1>
           <p className="text-xs text-[#666666]">
-            Choose a strong password for your TEESOULZ account.
+            {accountEmail
+              ? `Choose a new password for ${accountEmail}.`
+              : 'Choose a strong password for your TEESOULZ account.'}
           </p>
         </div>
 
@@ -155,7 +135,9 @@ export default function ResetPasswordPage() {
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>Password Updated</span>
             </div>
-            <p>Your password has been updated. Redirecting to sign in...</p>
+            <p>
+              Your password has been updated and a confirmation email has been sent. You can now sign in from the login page.
+            </p>
           </div>
         ) : !hasValidSession ? (
           <div className="text-center space-y-3">
