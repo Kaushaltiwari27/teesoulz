@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
+import { getTrustedSiteUrl } from '@/lib/security/trustedOrigin';
 
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = new URL(request.url);
   const code = searchParams.get('code');
   const nextParam = searchParams.get('next');
   const oauthError = searchParams.get('error_description') || searchParams.get('error');
@@ -13,16 +14,7 @@ export async function GET(request: Request) {
       ? nextParam
       : '/account';
 
-  const getRedirectBase = () => {
-    const forwardedHost = request.headers.get('x-forwarded-host');
-    const isLocalEnv = process.env.NODE_ENV === 'development';
-    if (!isLocalEnv && forwardedHost) {
-      return `https://${forwardedHost}`;
-    }
-    return origin;
-  };
-
-  const redirectBase = getRedirectBase();
+  const redirectBase = getTrustedSiteUrl(request);
 
   if (oauthError) {
     return NextResponse.redirect(

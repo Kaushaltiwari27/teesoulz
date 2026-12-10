@@ -36,8 +36,10 @@ export default function ResetPasswordPage() {
         }
 
         const token = searchParams.get('token') || '';
-        if (isMounted && token) {
-          setResetToken(token);
+        if (token) {
+          if (isMounted) setResetToken(token);
+          // Remove sensitive reset token from URL bar / browser history / Referer
+          window.history.replaceState({}, '', '/account/reset-password');
         }
 
         const verifyUrl = token

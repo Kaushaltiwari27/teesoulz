@@ -1,16 +1,24 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { checkRateLimit } from '@/lib/security/rateLimit';
+import { getTrustedSiteUrl } from '@/lib/security/trustedOrigin';
 import { signResetSession } from '@/lib/auth/resetSession';
 
-function getSiteUrl(req: NextRequest): string {
-  const forwardedHost = req.headers.get('x-forwarded-host');
-  if (process.env.NODE_ENV !== 'development' && forwardedHost) {
-    return `https://${forwardedHost}`;
+const emailCooldownStore = new Map<string, { count: number; resetAt: number }>();
+
+function isEmailRateLimited(email: string): boolean {
+  const now = Date.now();
+  const windowMs = 10 * 60_000;
+  const entry = emailCooldownStore.get(email);
+  if (!entry || entry.resetAt <= now) {
+    emailCooldownStore.set(email, { count: 1, resetAt: now + windowMs });
+    return false;
   }
-  const origin = req.headers.get('origin');
-  if (origin) return origin.replace(/\/+$/, '');
-  return (process.env.NEXT_PUBLIC_SITE_URL || 'https://teesoulz.vercel.app').replace(/\/+$/, '');
+  if (entry.count >= 3) {
+    return true;
+  }
+  entry.count += 1;
+  return false;
 }
 
 export async function POST(req: NextRequest) {
@@ -26,6 +34,11 @@ export async function POST(req: NextRequest) {
         { success: false, error: 'Please enter a valid email address.' },
         { status: 400 }
       );
+    }
+
+    if (isEmailRateLimited(cleanEmail)) {
+      // Return generic success to avoid email enumeration while preventing inbox bombing
+      return NextResponse.json({ success: true });
     }
 
     const supabaseAdmin = createAdminClient();
@@ -47,7 +60,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const siteUrl = getSiteUrl(req);
+    const siteUrl = getTrustedSiteUrl(req);
     const resetToken = signResetSession(
       data.user.id,
       data.user.email || cleanEmail,

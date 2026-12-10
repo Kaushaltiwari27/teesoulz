@@ -3,16 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { RESET_COOKIE_NAME, verifyResetSession } from '@/lib/auth/resetSession';
 import { checkRateLimit } from '@/lib/security/rateLimit';
-
-function getSiteUrl(req: NextRequest): string {
-  const forwardedHost = req.headers.get('x-forwarded-host');
-  if (process.env.NODE_ENV !== 'development' && forwardedHost) {
-    return `https://${forwardedHost}`;
-  }
-  const origin = req.headers.get('origin');
-  if (origin) return origin.replace(/\/+$/, '');
-  return (process.env.NEXT_PUBLIC_SITE_URL || 'https://teesoulz.vercel.app').replace(/\/+$/, '');
-}
+import { getTrustedSiteUrl } from '@/lib/security/trustedOrigin';
 
 async function validateTokenAgainstUser(token: string | undefined) {
   const session = verifyResetSession(token);
@@ -90,7 +81,7 @@ export async function POST(req: NextRequest) {
     // Send password reset confirmation email via Resend
     const resendApiKey = process.env.RESEND_API_KEY;
     if (resendApiKey) {
-      const siteUrl = getSiteUrl(req);
+      const siteUrl = getTrustedSiteUrl(req);
       const loginUrl = `${siteUrl}/account/login`;
       const fromEmail =
         process.env.RESEND_FROM_EMAIL || 'Teesoulz <noreply@mail.teesoulz.com>';

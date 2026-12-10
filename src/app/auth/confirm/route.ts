@@ -3,18 +3,10 @@ import { cookies } from 'next/headers';
 import { NextResponse } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { RESET_COOKIE_NAME, signResetSession } from '@/lib/auth/resetSession';
-
-function getRedirectBase(request: Request, origin: string) {
-  const forwardedHost = request.headers.get('x-forwarded-host');
-  const isLocalEnv = process.env.NODE_ENV === 'development';
-  if (!isLocalEnv && forwardedHost) {
-    return `https://${forwardedHost}`;
-  }
-  return origin;
-}
+import { getTrustedSiteUrl } from '@/lib/security/trustedOrigin';
 
 export async function GET(request: Request) {
-  const { searchParams, origin } = new URL(request.url);
+  const { searchParams } = new URL(request.url);
   const token_hash = searchParams.get('token_hash');
   const type = searchParams.get('type') as EmailOtpType | null;
   const nextParam = searchParams.get('next');
@@ -24,7 +16,7 @@ export async function GET(request: Request) {
       ? nextParam
       : '/account/reset-password';
 
-  const redirectBase = getRedirectBase(request, origin);
+  const redirectBase = getTrustedSiteUrl(request);
 
   if (token_hash && type === 'recovery') {
     const supabaseUrl =

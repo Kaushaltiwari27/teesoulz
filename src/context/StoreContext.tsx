@@ -642,11 +642,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   // Auth
   const login = async (email: string, password?: string) => {
+    if (!password) {
+      return { success: false, error: 'Password is required.' };
+    }
     try {
       const supabase = createClient();
       const { data, error } = await supabase.auth.signInWithPassword({
         email: email.trim().toLowerCase(),
-        password: password || 'Teesoulz@123',
+        password,
       });
 
       if (error) {
@@ -704,11 +707,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   };
 
   const register = async (name: string, email: string, phone: string, password?: string) => {
+    if (!password || password.length < 6) {
+      return { success: false, error: 'Password must be at least 6 characters.' };
+    }
     try {
       const supabase = createClient();
       const { data, error } = await supabase.auth.signUp({
         email: email.trim().toLowerCase(),
-        password: password || 'Teesoulz@123',
+        password,
         options: {
           data: {
             name: name.trim(),
