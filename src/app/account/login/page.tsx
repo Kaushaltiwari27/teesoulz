@@ -54,9 +54,6 @@ export default function LoginPage() {
     <div className="bg-[#FAFAFA] min-h-screen py-16 sm:py-24 flex items-center justify-center px-4">
       <div className="max-w-md w-full bg-white border border-[#E5E5E5] p-8 sm:p-10 shadow-sm space-y-6">
         <div className="text-center space-y-2">
-          <span className="text-[10px] font-bold uppercase tracking-[0.25em] text-[#777777]">
-            CLIENT PORTAL
-          </span>
           <h1 className="text-2xl font-extrabold uppercase tracking-tight text-[#080808]">
             SIGN IN TO TEESOULZ
           </h1>
