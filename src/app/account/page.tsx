@@ -452,11 +452,11 @@ export default function AccountPage() {
                 <div className="space-y-4 text-xs">
                   <div>
                     <label className="text-[#777777] uppercase font-bold block mb-1">Full Name</label>
-                    <p className="font-bold text-black text-sm">{user?.name || 'Yash Sharma'}</p>
+                    <p className="font-bold text-black text-sm">{user?.name || 'Member'}</p>
                   </div>
                   <div>
                     <label className="text-[#777777] uppercase font-bold block mb-1">Email</label>
-                    <p className="font-medium text-black">{user?.email || 'yash@teesoulz.in'}</p>
+                    <p className="font-medium text-black">{user?.email || '-'}</p>
                   </div>
                   <div>
                     <label className="text-[#777777] uppercase font-bold block mb-1">Mobile Phone</label>

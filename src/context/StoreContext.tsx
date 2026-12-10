@@ -110,19 +110,7 @@ interface StoreContextType {
 
 const StoreContext = createContext<StoreContextType | undefined>(undefined);
 
-const DEFAULT_ADDRESSES: ShippingAddress[] = [
-  {
-    id: 'addr-default-1',
-    fullName: 'Yash Sharma',
-    phone: '+91 98765 43210',
-    email: 'yash@teesoulz.in',
-    streetAddress: 'Flat 402, Monolith Heights, Bandra West',
-    city: 'Mumbai',
-    state: 'Maharashtra',
-    pincode: '400050',
-    isDefault: true,
-  },
-];
+const DEFAULT_ADDRESSES: ShippingAddress[] = [];
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [cart, setCart] = useState<CartItem[]>([]);
@@ -193,7 +181,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       if (storedUser) setUser(JSON.parse(storedUser));
 
       const storedAddresses = localStorage.getItem('teesoulz_addresses');
-      if (storedAddresses) setAddresses(JSON.parse(storedAddresses));
+      if (storedAddresses) {
+        const parsed = JSON.parse(storedAddresses) as ShippingAddress[];
+        setAddresses(parsed.filter((a) => a.id !== 'addr-default-1'));
+      }
 
       const storedOrders = localStorage.getItem('teesoulz_orders');
       if (storedOrders) setOrders(JSON.parse(storedOrders));
